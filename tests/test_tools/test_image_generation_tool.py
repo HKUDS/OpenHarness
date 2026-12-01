@@ -7,9 +7,11 @@ import json
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from openharness.config.settings import ImageGenerationConfig
+from openharness.tools import image_generation_tool
 from openharness.tools.base import ToolExecutionContext
 from openharness.tools.image_generation_tool import ImageGenerationTool, ImageGenerationToolInput
 
@@ -213,3 +215,72 @@ def test_image_generation_config_from_env(monkeypatch: pytest.MonkeyPatch) -> No
     assert cfg.base_url == "https://example.test/v1"
     assert cfg.codex_model == "gpt-5.4"
     assert cfg.is_configured
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("host", "model", "status", "data"),
+    [
+        ("api.minimax.io", "MiniMax-H3-Image", 200, {"data": [{"b64_json": "Y2F0"}]}),
+        ("api.minimax.cn", "MiniMax-H3-Image-Highspeed", 200, {
+            "data": [{"error": {"code": "1027", "message": "image withheld"}}, {"b64_json": "Y2F0"}],
+        }),
+        ("api.minimax.io", "MiniMax-H3-Image", 429, {
+            "type": "error", "error": {"type": "rate_limit_error", "message": "rate limit exceeded (1002)"},
+        }),
+    ],
+)
+async def test_h3_generation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, host: str, model: str, status: int, data: dict,
+) -> None:
+    requests = []
+    count = len(data.get("data", [])) or 1
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(status, json=data)
+
+    sdk_client = image_generation_tool.AsyncOpenAI
+
+    def client(**kwargs):
+        return sdk_client(**kwargs, http_client=httpx.AsyncClient(transport=httpx.MockTransport(respond)))
+
+    monkeypatch.setattr(image_generation_tool, "AsyncOpenAI", client)
+    config = {"provider": "openai", "api_key": "test-key", "base_url": f"https://{host}/v1", "model": model}
+    result = await image_generation_tool.ImageGenerationTool().execute(
+        ImageGenerationToolInput(prompt="a cat", n=count, size="1024x1024", output_path="cat.webp",
+                                 output_format="webp", output_compression=80),
+        ToolExecutionContext(cwd=tmp_path, metadata={"image_generation_config": config}),
+    )
+
+    assert len(requests) == 1
+    assert requests[0].extensions["timeout"]["read"] >= 600
+    assert str(requests[0].url) == f"https://{host}/v1/images/generations"
+    assert requests[0].headers["Authorization"] == "Bearer test-key"
+    assert json.loads(requests[0].content) == {
+        "model": model, "prompt": "a cat", "size": "1024x1024", "n": count,
+        "response_format": "b64_json", "output_format": "webp", "output_compression": 80,
+    }
+    if status == 429:
+        assert result.is_error
+        assert "rate limit exceeded" in result.output
+        assert not list(tmp_path.iterdir())
+    else:
+        assert not result.is_error
+        image = tmp_path / ("cat.webp" if count == 1 else "cat-2.webp")
+        assert image.read_bytes() == b"cat"
+        assert result.metadata["paths"] == [str(image)]
+        if count > 1:
+            assert "Image 1: image withheld" in result.output
+            assert not (tmp_path / "cat-1.webp").exists()
+
+
+@pytest.mark.asyncio
+async def test_h3_rejects_edits_before_submitting(tmp_path: Path) -> None:
+    config = {"api_key": "test-key", "base_url": "https://api.minimax.cn", "model": "MiniMax-H3-Image"}
+    result = await ImageGenerationTool().execute(
+        ImageGenerationToolInput(prompt="a cat", image_paths=["missing.png"]),
+        ToolExecutionContext(cwd=tmp_path, metadata={"image_generation_config": config}),
+    )
+    assert result.is_error
+    assert "text-to-image generation only" in result.output

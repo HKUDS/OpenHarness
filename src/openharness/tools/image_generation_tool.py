@@ -24,6 +24,8 @@ _DEFAULT_PROMPT = (
 )
 _DEFAULT_MODEL = "gpt-image-2"
 _DEFAULT_OUTPUT_DIR = "generated_images"
+_H3_MODELS = {"MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed"}
+_H3_BASE_URLS = {"https://api.minimax.io/v1", "https://api.minimax.cn/v1"}
 ImageGenerationProvider = Literal["auto", "openai", "codex"]
 
 
@@ -109,14 +111,26 @@ class ImageGenerationTool(BaseTool):
                     },
                 )
 
-            image_b64 = await self._generate_with_openai(arguments, config)
+            model = (arguments.model or str(config.get("model") or _DEFAULT_MODEL)).strip()
+            api_key = str(config.get("api_key") or "").strip()
+            base_url = str(config.get("base_url") or "").strip()
+            if not api_key:
+                raise RuntimeError(
+                    "OpenAI image generation API key is not configured. Set image_generation.api_key "
+                    "or OPENHARNESS_IMAGE_GENERATION_API_KEY, or choose provider='codex'."
+                )
+            if model in _H3_MODELS and _normalize_openai_base_url(base_url) in _H3_BASE_URLS:
+                return await self._generate_with_h3(arguments, model, api_key, base_url, output_paths)
+            if arguments.image_paths:
+                image_b64 = await self._edit_images(arguments, model, api_key, base_url)
+            else:
+                image_b64 = await self._generate_images(arguments, model, api_key, base_url)
             written = self._write_images(image_b64, output_paths, overwrite=arguments.overwrite)
         except Exception as exc:
             log.exception("image_generation failed")
             return ToolResult(output=f"image_generation failed: {exc}", is_error=True)
 
         mode = "edit" if arguments.image_paths else "generate"
-        model = (arguments.model or str(config.get("model") or _DEFAULT_MODEL)).strip()
         return ToolResult(
             output=(
                 f"[Image generation via {model} ({mode}, openai)]\n"
@@ -125,18 +139,59 @@ class ImageGenerationTool(BaseTool):
             metadata={"paths": [str(path) for path in written], "model": model, "mode": mode, "provider": "openai"},
         )
 
-    async def _generate_with_openai(self, arguments: ImageGenerationToolInput, config: dict[str, object]) -> list[str]:
-        model = (arguments.model or str(config.get("model") or _DEFAULT_MODEL)).strip()
-        api_key = str(config.get("api_key") or "").strip()
-        base_url = str(config.get("base_url") or "").strip()
-        if not api_key:
-            raise RuntimeError(
-                "OpenAI image generation API key is not configured. Set image_generation.api_key "
-                "or OPENHARNESS_IMAGE_GENERATION_API_KEY, or choose provider='codex'."
+    async def _generate_with_h3(
+        self,
+        arguments: ImageGenerationToolInput,
+        model: str,
+        api_key: str,
+        base_url: str,
+        output_paths: list[Path],
+    ) -> ToolResult:
+        if arguments.image_paths or arguments.mask_path:
+            raise ValueError("MiniMax H3 supports text-to-image generation only.")
+        unsupported = arguments.model_fields_set & {"quality", "background", "moderation", "input_fidelity"}
+        if unsupported:
+            raise ValueError(f"MiniMax H3 does not support: {', '.join(sorted(unsupported))}.")
+
+        # A disconnected client can still incur a charge for this generation.
+        async with AsyncOpenAI(
+            api_key=api_key,
+            base_url=_normalize_openai_base_url(base_url),
+            timeout=600.0,
+            max_retries=0,
+        ) as client:
+            result = await client.images.generate(
+                model=model,
+                prompt=arguments.prompt,
+                n=arguments.n,
+                size=arguments.size,
+                response_format="b64_json",
+                extra_body=arguments.model_dump(
+                    include={"output_format", "output_compression"}, exclude_none=True,
+                ),
             )
-        if arguments.image_paths:
-            return await self._edit_images(arguments, model, api_key, base_url)
-        return await self._generate_images(arguments, model, api_key, base_url)
+
+        paths: list[str] = []
+        errors: list[str] = []
+        for index, path in enumerate(output_paths):
+            item = result.data[index] if result.data and index < len(result.data) else None
+            error = getattr(item, "error", None)
+            if isinstance(error, dict):
+                message = error.get("message") or error.get("code") or "generation failed"
+                errors.append(f"Image {index + 1}: {message}")
+            elif item and item.b64_json:
+                self._write_images([item.b64_json], [path], overwrite=arguments.overwrite)
+                paths.append(str(path))
+            else:
+                errors.append(f"Image {index + 1}: missing image data")
+        lines = [f"[Image generation via {model}]"]
+        lines.extend(f"Wrote {path}" for path in paths)
+        lines.extend(errors)
+        return ToolResult(
+            output="\n".join(lines),
+            metadata={"paths": paths, "model": model, "mode": "generate", "provider": "minimax"},
+            is_error=not paths,
+        )
 
     async def _generate_with_codex(
         self,
