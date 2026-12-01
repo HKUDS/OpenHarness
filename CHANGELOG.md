@@ -8,6 +8,8 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 
 ### Added
 
+- The image generation tool supports MiniMax H3 text-to-image models on both regional endpoints.
+
 - `oh cron status/list/history` and `oh autopilot status/list` now support `--json`.
 - `oh plugin enable` and `oh plugin disable` manage installed plugins from the CLI.
 

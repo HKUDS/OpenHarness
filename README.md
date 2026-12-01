@@ -352,6 +352,16 @@ Any provider implementing the OpenAI `/v1/chat/completions` style API works:
 | **Groq** | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` |
 | **Ollama (local)** | `http://localhost:11434/v1` | any local model |
 
+### MiniMax H3 text-to-image
+
+In the `image_generation` settings, select `provider: "openai"` (the compatible API route)
+and set `model` to `MiniMax-H3-Image` or `MiniMax-H3-Image-Highspeed`.
+Set `base_url` to `https://api.minimax.io/v1` or `https://api.minimax.cn/v1`
+for your key's region. Supply the key through `OPENHARNESS_IMAGE_GENERATION_API_KEY`.
+Call the `image_generation` tool with a prompt and optional size or output path.
+H3 accepts text prompts only. For batches, the tool saves successful images and reports
+individual failures. A request can continue after a timeout and incur a charge.
+
 ### Advanced Profile Management
 
 ```bash
