@@ -191,3 +191,43 @@ async def test_web_search_tool_rejects_non_public_search_backends(tmp_path):
 
     assert result.is_error is True
     assert "non-public" in result.output
+
+
+@pytest.mark.asyncio
+async def test_web_search_keeps_snippets_with_their_results(tmp_path, monkeypatch):
+    body = """
+        <a href="/">Home</a>
+        <div class="result">
+          <a class="result__a" href="https://example.com/first">First</a>
+          <a class="result__snippet" href="https://example.com/first">First <b>excerpt</b></a>
+        </div>
+        <div class="result">
+          <a class="result__a" href="https://example.com/second">Second</a>
+        </div>
+        <span class="result__snippet">Outside excerpt</span>
+        <div class="result"><div class="result__snippet">Orphan excerpt</div></div>
+        <div class="result"><a class="result__a">Missing URL</a></div>
+        <div class="result">
+          <a class="result result-link" href="https://example.com/third">Third</a>
+          <div class="result-snippet">Third excerpt</div>
+        </div>
+    """
+
+    async def fake_fetch(url: str, **_: object) -> httpx.Response:
+        return httpx.Response(200, text=body, request=httpx.Request("GET", url))
+
+    monkeypatch.setitem(WebSearchTool.execute.__globals__, "fetch_public_http_response", fake_fetch)
+    result = await WebSearchTool().execute(
+        WebSearchToolInput(query="references"), ToolExecutionContext(cwd=tmp_path)
+    )
+    assert result.output.splitlines() == [
+        "Search results for: references",
+        "1. First",
+        "   URL: https://example.com/first",
+        "   First excerpt",
+        "2. Second",
+        "   URL: https://example.com/second",
+        "3. Third",
+        "   URL: https://example.com/third",
+        "   Third excerpt",
+    ]

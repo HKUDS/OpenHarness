@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import html
 import os
-import re
+from html.parser import HTMLParser
 from urllib.parse import parse_qs, unquote, urlparse
 
 import httpx
@@ -67,40 +66,74 @@ class WebSearchTool(BaseTool):
         return ToolResult(output="\n".join(lines))
 
 
-def _parse_search_results(body: str, *, limit: int) -> list[dict[str, str]]:
-    snippets = [
-        _clean_html(match.group("snippet"))
-        for match in re.finditer(
-            r'<(?:a|div|span)[^>]+class="[^"]*(?:result__snippet|result-snippet)[^"]*"[^>]*>(?P<snippet>.*?)</(?:a|div|span)>',
-            body,
-            flags=re.IGNORECASE | re.DOTALL,
-        )
-    ]
+class _SearchResultsParser(HTMLParser):
+    """Collect snippets beside the result links they describe."""
 
-    results: list[dict[str, str]] = []
-    anchor_matches = re.finditer(
-        r"<a(?P<attrs>[^>]+)>(?P<title>.*?)</a>",
-        body,
-        flags=re.IGNORECASE | re.DOTALL,
-    )
-    for index, match in enumerate(anchor_matches):
-        attrs = match.group("attrs")
-        class_match = re.search(r'class="(?P<class>[^"]+)"', attrs, flags=re.IGNORECASE)
-        if class_match is None:
-            continue
-        class_names = class_match.group("class")
-        if "result__a" not in class_names and "result-link" not in class_names:
-            continue
-        href_match = re.search(r'href="(?P<href>[^"]+)"', attrs, flags=re.IGNORECASE)
-        if href_match is None:
-            continue
-        title = _clean_html(match.group("title"))
-        url = _normalize_result_url(href_match.group("href"))
-        snippet = snippets[index] if index < len(snippets) else ""
-        if title and url:
-            results.append({"title": title, "url": url, "snippet": snippet})
-        if len(results) >= limit:
-            break
+    def __init__(self) -> None:
+        super().__init__()
+        self.results: list[dict[str, str]] = []
+        self.current: dict[str, str] | None = None
+        self.row_tag = ""
+        self.row_depth = 0
+        self.field = ""
+        self.capture_tag = ""
+        self.depth = 0
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        attributes = dict(attrs)
+        classes = (attributes.get("class") or "").split()
+        if tag in {"div", "article", "li"} and "result" in classes:
+            self.current = None
+            self.field = ""
+            self.row_tag = tag
+            self.row_depth = 1
+        elif tag == self.row_tag:
+            self.row_depth += 1
+        if tag == "a" and ("result__a" in classes or "result-link" in classes):
+            self.current = {"title": "", "url": attributes.get("href") or "", "snippet": ""}
+            self.results.append(self.current)
+            self.field = "title"
+        elif self.current is not None and ("result__snippet" in classes or "result-snippet" in classes):
+            self.field = "snippet"
+        else:
+            if self.field and tag == self.capture_tag:
+                self.depth += 1
+            return
+        self.capture_tag = tag
+        self.depth = 1
+        self.parts = []
+
+    def handle_data(self, data: str) -> None:
+        if self.field:
+            self.parts.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == self.row_tag:
+            self.row_depth -= 1
+            if self.row_depth == 0:
+                self.row_tag = ""
+                self.current = None
+                self.field = ""
+        if not self.field or tag != self.capture_tag or self.current is None:
+            return
+        self.depth -= 1
+        if self.depth == 0:
+            self.current[self.field] = " ".join(" ".join(self.parts).split())
+            self.field = ""
+
+
+def _parse_search_results(body: str, *, limit: int) -> list[dict[str, str]]:
+    parser = _SearchResultsParser()
+    parser.feed(body)
+    parser.close()
+    results = []
+    for result in parser.results:
+        if result["title"] and result["url"]:
+            result["url"] = _normalize_result_url(result["url"])
+            results.append(result)
+            if len(results) == limit:
+                break
     return results
 
 
@@ -110,10 +143,3 @@ def _normalize_result_url(raw_url: str) -> str:
         target = parse_qs(parsed.query).get("uddg", [""])[0]
         return unquote(target) if target else raw_url
     return raw_url
-
-
-def _clean_html(fragment: str) -> str:
-    text = re.sub(r"(?s)<[^>]+>", " ", fragment)
-    text = html.unescape(text)
-    text = re.sub(r"\s+", " ", text).strip()
-    return text
