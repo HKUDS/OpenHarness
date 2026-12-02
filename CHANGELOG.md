@@ -16,6 +16,7 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 
 ### Fixed
 
+- The Gemini provider now defaults to `gemini-3.5-flash-lite` instead of `gemini-2.5-flash`, which Google shut down on the Gemini API on 2026-12-01; the model picker offers current Gemini models and Gemini 3.x models are detected as image-capable.
 - MiniMax model IDs now omit trailing context-window labels such as `[1M]` when sent to the API.
 - Gemini tool-call signatures survive session snapshots and are replayed with the original tool calls.
 - The skills prompt includes a concrete `skill` tool invocation.

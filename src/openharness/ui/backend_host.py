@@ -733,8 +733,8 @@ class ReactBackendHost:
         elif provider_name == "gemini":
             families.extend(
                 [
-                    ("gemini-2.5-pro", "Gemini Pro"),
-                    ("gemini-2.5-flash", "Gemini Flash"),
+                    ("gemini-3.8-flash", "Gemini Flash"),
+                    ("gemini-3.5-flash-lite", "Gemini Flash-Lite"),
                 ]
             )
         elif provider_name == "minimax":

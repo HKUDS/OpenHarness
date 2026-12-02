@@ -143,7 +143,7 @@ _MULTIMODAL_MODEL_PATTERNS: list[re.Pattern[str]] = [
     re.compile(r"^o[1349]-"),
     # Google Gemini
     re.compile(r"^gemini-(?:pro-)?vision"),
-    re.compile(r"^gemini-2\.\d+"),
+    re.compile(r"^gemini-[2-9]\.\d+"),
     # Qwen / DashScope VL series
     re.compile(r"^qwen-vl"),
     re.compile(r"^qwen2\.5?-vl"),

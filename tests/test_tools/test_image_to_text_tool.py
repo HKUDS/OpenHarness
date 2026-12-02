@@ -40,6 +40,8 @@ from openharness.tools.image_to_text_tool import ImageToTextTool, ImageToTextToo
         ("o4-mini", True),
         # Google Gemini
         ("gemini-2.5-flash", True),
+        ("gemini-3.5-flash-lite", True),
+        ("gemini-3.8-flash", True),
         ("gemini-2.0-flash", True),
         ("gemini-pro-vision", True),
         # Qwen VL
