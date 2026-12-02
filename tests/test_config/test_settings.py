@@ -931,3 +931,15 @@ class TestModelScopeProvider:
         assert materialized.model == "deepseek-ai/DeepSeek-V4-Flash"
         assert materialized.provider == "modelscope"
         assert materialized.api_format == "openai"
+
+
+class TestGeminiProvider:
+    """Tests for the Google Gemini provider profile."""
+
+    def test_gemini_default_model_is_not_retired(self):
+        from openharness.config.settings import default_provider_profiles
+
+        profile = default_provider_profiles()["gemini"]
+        # gemini-2.5-flash was shut down on the Gemini API on 2026-12-01.
+        assert profile.default_model == "gemini-3.5-flash-lite"
+        assert profile.base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
