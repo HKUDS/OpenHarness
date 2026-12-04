@@ -128,6 +128,47 @@ async def test_file_edit_rejects_when_edit_approval_denied(tmp_path: Path):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("model_newline", ["\n", "\r\n"])
+async def test_file_edit_keeps_crlf_line_endings(tmp_path: Path, model_newline: str):
+    target = tmp_path / "build.bat"
+    target.write_bytes(b"@echo off\r\necho Building...\r\nexit /b 0\r\n")
+
+    # read_file shows lines without their "\r", so models usually send "\n" here.
+    result = await FileEditTool().execute(
+        FileEditToolInput(
+            path="build.bat",
+            old_str=model_newline.join(["echo Building...", "exit /b 0"]),
+            new_str=model_newline.join(["echo Building...", "call npm run build", "exit /b 0"]),
+        ),
+        ToolExecutionContext(cwd=tmp_path),
+    )
+
+    assert result.is_error is False
+    assert target.read_bytes() == b"@echo off\r\necho Building...\r\ncall npm run build\r\nexit /b 0\r\n"
+
+
+@pytest.mark.asyncio
+async def test_file_edit_approval_writes_the_approved_crlf_change(tmp_path: Path):
+    target = tmp_path / "build.bat"
+    target.write_bytes(b"@echo off\r\necho Building...\r\nexit /b 0\r\n")
+    approvals: list[tuple[int, int]] = []
+
+    async def _approve(path: str, diff: str, added: int, removed: int) -> str:
+        del path, diff
+        approvals.append((added, removed))
+        return "once"
+
+    result = await FileEditTool().execute(
+        FileEditToolInput(path="build.bat", old_str="echo Building...", new_str="echo Building the release..."),
+        ToolExecutionContext(cwd=tmp_path, metadata={"edit_approval_prompt": _approve}),
+    )
+
+    assert result.is_error is False
+    assert approvals == [(1, 1)]
+    assert target.read_bytes() == b"@echo off\r\necho Building the release...\r\nexit /b 0\r\n"
+
+
+@pytest.mark.asyncio
 async def test_glob_and_grep(tmp_path: Path):
     context = ToolExecutionContext(cwd=tmp_path)
     (tmp_path / "a.py").write_text("def alpha():\n    return 1\n", encoding="utf-8")

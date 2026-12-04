@@ -45,14 +45,16 @@ class FileEditTool(BaseTool):
         if not path.exists():
             return ToolResult(output=f"File not found: {path}", is_error=True)
 
-        original = path.read_text(encoding="utf-8")
-        if arguments.old_str not in original:
+        original, line_ending = _read_text(path)
+        old_str = arguments.old_str.replace("\r\n", "\n")
+        new_str = arguments.new_str.replace("\r\n", "\n")
+        if old_str not in original:
             return ToolResult(output="old_str was not found in the file", is_error=True)
 
         if arguments.replace_all:
-            updated = original.replace(arguments.old_str, arguments.new_str)
+            updated = original.replace(old_str, new_str)
         else:
-            updated = original.replace(arguments.old_str, arguments.new_str, 1)
+            updated = original.replace(old_str, new_str, 1)
 
         approval_prompt = context.metadata.get("edit_approval_prompt") if context.metadata else None
         if approval_prompt is not None:
@@ -60,11 +62,11 @@ class FileEditTool(BaseTool):
             reply = await approval_prompt(str(path), diff_text, added, removed)
             if reply == "reject":
                 return ToolResult(output=f"Edit rejected by user: {path}", is_error=True)
-            path.write_text(updated, encoding="utf-8")
+            _write_text(path, updated, line_ending)
             stats = f"  ({_ANSI_GREEN}+{added}{_ANSI_RESET} {_ANSI_RED}-{removed}{_ANSI_RESET})"
             return ToolResult(output=f"Updated {path}{stats}")
 
-        path.write_text(updated, encoding="utf-8")
+        _write_text(path, updated, line_ending)
         return ToolResult(output=f"Updated {path}")
 
 
@@ -73,6 +75,22 @@ def _resolve_path(base: Path, candidate: str) -> Path:
     if not path.is_absolute():
         path = base / path
     return path.resolve()
+
+
+def _read_text(path: Path) -> tuple[str, str]:
+    """Return the file text with ``\\n`` line endings, and the line ending to write back.
+
+    read_file shows lines without their endings, so edits are matched on ``\\n``
+    text. A file keeps ``\\r\\n`` when most of its lines end that way.
+    """
+    with path.open(encoding="utf-8", newline="") as handle:
+        raw = handle.read()
+    line_ending = "\r\n" if raw.count("\r\n") * 2 > raw.count("\n") else "\n"
+    return raw.replace("\r\n", "\n").replace("\r", "\n"), line_ending
+
+
+def _write_text(path: Path, text: str, line_ending: str) -> None:
+    path.write_text(text.replace("\n", line_ending), encoding="utf-8", newline="")
 
 
 def _compute_diff(filename: str, original: str, updated: str) -> tuple[str, int, int]:
