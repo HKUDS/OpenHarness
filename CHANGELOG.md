@@ -16,6 +16,7 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 
 ### Fixed
 
+- `oh -p` now applies `--permission-mode` and `--dangerously-skip-permissions`. Print mode ignored both and ran in the mode from the settings file, so `--permission-mode plan` still let the model write files and run commands.
 - MiniMax model IDs now omit trailing context-window labels such as `[1M]` when sent to the API.
 - Gemini tool-call signatures survive session snapshots and are replayed with the original tool calls.
 - The skills prompt includes a concrete `skill` tool invocation.
