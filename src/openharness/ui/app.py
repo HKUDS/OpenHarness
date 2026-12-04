@@ -223,6 +223,7 @@ async def run_print_mode(
         api_client=api_client,
         permission_prompt=_noop_permission,
         ask_user_prompt=_noop_ask,
+        permission_mode=permission_mode,
     )
     await start_runtime(bundle)
 
