@@ -28,6 +28,7 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 - Ohmo gateway now respects `send_tool_hints = false` in the bridge, preventing disabled tool hints from being published to the outbound bus or written to INFO logs.
 - `/resume <session_id>` now keeps writing subsequent turns to the restored session instead of creating a new session snapshot under the runtime's startup ID.
 - `read_file` now records the line range correctly when a model sends whole-number strings such as `"250.0"` for `offset` or `limit`.
+- `grep` and `glob` skip the `.git` directory. In a git repository they search hidden paths to reach files such as `.github/`, and that also returned git's commit messages, reflogs and hook samples, with or without ripgrep.
 - Bound the `mcp` dependency to `<2.0.0`. MCP SDK 2.0 removed `mcp.server.fastmcp`, which the test suite relies on, so unrestricted `mcp>=1.0.0` resolution can install an incompatible version and break tests.
 - CI now explicitly selects Ruff rules `E4,E7,E9,F` to keep lint results stable across Ruff releases.
 - The test suite no longer picks up a contributor's real `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, or `ANTHROPIC_MODEL` environment variables. An autouse fixture clears them for every test, so machines that run Claude Code through a relay or subscription bridge see the same results as CI instead of shadowed auth and model assertions.
