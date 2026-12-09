@@ -740,7 +740,8 @@ class ReactBackendHost:
         elif provider_name == "minimax":
             families.extend(
                 [
-                    ("MiniMax-M2.7", "MiniMax flagship"),
+                    ("MiniMax-M4", "MiniMax multimodal flagship"),
+                    ("MiniMax-M2.7", "MiniMax M2.7"),
                     ("MiniMax-M2.7-highspeed", "MiniMax fast"),
                 ]
             )
