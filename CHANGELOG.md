@@ -16,7 +16,7 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 
 ### Fixed
 
-- The MiniMax model picker includes M4 and retains native image input when M4 is selected.
+- The MiniMax model picker includes M4, retains native image input, and uses the model’s one-million-token context window for automatic compaction.
 
 - MiniMax model IDs now omit trailing context-window labels such as `[1M]` when sent to the API.
 - Gemini tool-call signatures survive session snapshots and are replayed with the original tool calls.
