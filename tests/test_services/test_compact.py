@@ -625,6 +625,17 @@ def test_get_autocompact_threshold_respects_manual_override():
     ) == 12345
 
 
+@pytest.mark.parametrize("model", ["MiniMax-M4", "minimax/MiniMax-M4"])
+def test_minimax_m4_autocompact_uses_the_full_context_window(model):
+    messages = [ConversationMessage(role="user", content=[TextBlock(text="x" * 1_000_000)])]
+    state = AutoCompactState()
+
+    assert get_autocompact_threshold(model) == get_autocompact_threshold(model, context_window_tokens=1_000_000)
+    assert not should_autocompact(messages, model, state)
+    assert should_autocompact(messages, model, state, context_window_tokens=200_000)
+    assert should_autocompact(messages, "MiniMax-M4-preview", state)
+
+
 def test_should_autocompact_uses_custom_context_window():
     messages = [
         ConversationMessage(role="user", content=[TextBlock(text="alpha " * 6000)]),

@@ -1067,6 +1067,8 @@ def get_context_window(model: str, *, context_window_tokens: int | None = None) 
     if context_window_tokens is not None and context_window_tokens > 0:
         return int(context_window_tokens)
     m = model.lower()
+    if m in {"minimax-m4", "minimax/minimax-m4"}:
+        return 1_000_000
     if "opus" in m:
         return 200_000
     if "sonnet" in m:

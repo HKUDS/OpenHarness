@@ -362,6 +362,13 @@ async def test_backend_host_processes_model_turn(tmp_path, monkeypatch):
     )
 
 
+def test_minimax_model_picker_offers_m4_and_preserves_the_current_model():
+    host = ReactBackendHost(BackendHostConfig(api_client=StaticApiClient("unused")))
+    options = host._model_select_options("MiniMax-M2.7", "minimax")
+    assert "MiniMax-M4" in [option["value"] for option in options]
+    assert [option["value"] for option in options if option["active"]] == ["MiniMax-M2.7"]
+
+
 @pytest.mark.asyncio
 async def test_backend_host_processes_image_turn(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)

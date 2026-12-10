@@ -68,7 +68,11 @@ from openharness.tools.image_to_text_tool import ImageToTextTool, ImageToTextToo
         ("gemini-1.0-pro", False),
         ("unknown-model-123", False),
         ("", False),
+        ("MiniMax-M4", True),
+        ("MiniMax-M2.7", False),
+        ("MiniMax-M4-preview", False),
         # With provider prefix
+        ("minimax/MiniMax-M4", True),
         ("anthropic/claude-sonnet-4-6", True),
         ("openai/gpt-5.5", True),
         ("openai/gpt-4o", True),

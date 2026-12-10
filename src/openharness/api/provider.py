@@ -161,7 +161,8 @@ _MULTIMODAL_MODEL_PATTERNS: list[re.Pattern[str]] = [
     # StepFun (阶跃星辰) — Step-2 and Step-1v support images
     re.compile(r"^step-2"),
     re.compile(r"^step-1v"),
-    # MiniMax VL
+    # MiniMax vision-capable models
+    re.compile(r"^minimax-m4$"),
     re.compile(r"^minimax-vl"),
     # Zhipu GLM-4V
     re.compile(r"^glm-4v"),
