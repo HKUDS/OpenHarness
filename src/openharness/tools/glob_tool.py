@@ -112,7 +112,9 @@ async def _glob(root: Path, pattern: str, *, limit: int) -> list[str]:
         cmd = [rg, "--files"]
         if include_hidden:
             cmd.append("--hidden")
-        cmd.extend(["--glob", pattern, "."])
+        # `--hidden` would also list the .git directory. Exclude it after the
+        # pattern: when two globs match a path, ripgrep applies the later one.
+        cmd.extend(["--glob", pattern, "--glob", "!.git", "."])
 
         from openharness.sandbox.session import get_docker_sandbox
 
@@ -172,4 +174,5 @@ async def _glob(root: Path, pattern: str, *, limit: int) -> list[str]:
     return sorted(
         str(path.relative_to(root))
         for path in root.glob(pattern)
+        if ".git" not in path.parts[len(root.parts) :]
     )[:limit]

@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from openharness.tools.glob_tool import GlobTool, GlobToolInput
 from openharness.tools.grep_tool import GrepTool, GrepToolInput
 
 
@@ -20,6 +21,11 @@ class _ValueErrorThenEofStdout:
         self.calls += 1
         if self.calls == 1:
             raise ValueError("Separator is not found, and chunk exceed the limit")
+        return b""
+
+
+class _EofStdout:
+    async def readline(self):
         return b""
 
 
@@ -191,3 +197,33 @@ async def test_grep_tool_reports_missing_root_before_spawning_rg(monkeypatch, tm
     assert result.is_error is True
     assert "Search root does not exist" in result.output
     assert "call grep separately for each root" in result.output
+
+
+@pytest.mark.asyncio
+async def test_rg_commands_exclude_git_directory_after_the_file_glob(monkeypatch, tmp_path: Path):
+    # In a git repository both tools pass --hidden, which also covers .git/.
+    # ripgrep applies the later of two matching globs, so !.git must come last.
+    (tmp_path / ".git").mkdir()
+    commands = []
+
+    async def fake_create_subprocess_exec(*args, **kwargs):
+        commands.append(list(args))
+        process = _FakeProcess(stdout=_EofStdout())
+        process.returncode = 1
+        return process
+
+    monkeypatch.setattr("openharness.tools.grep_tool.shutil.which", lambda _: "/usr/bin/rg")
+    monkeypatch.setattr("openharness.tools.glob_tool.shutil.which", lambda _: "/usr/bin/rg")
+    monkeypatch.setattr(
+        "openharness.tools.grep_tool.asyncio.create_subprocess_exec",
+        fake_create_subprocess_exec,
+    )
+    context = type("Ctx", (), {"cwd": tmp_path})()
+
+    await GrepTool().execute(GrepToolInput(pattern="foo", file_glob="**/*.py"), context)
+    await GlobTool().execute(GlobToolInput(pattern="**/*.py"), context)
+
+    assert len(commands) == 2
+    for command in commands:
+        assert "--hidden" in command
+        assert command.index("!.git") > command.index("**/*.py")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -169,6 +170,46 @@ async def test_glob_tool_accepts_absolute_patterns(tmp_path: Path, monkeypatch):
 
     assert result.is_error is False
     assert result.output.replace("\\", "/").splitlines() == ["pkg/a.py"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "use_ripgrep",
+    [
+        pytest.param(
+            True,
+            marks=pytest.mark.skipif(shutil.which("rg") is None, reason="ripgrep is not installed"),
+            id="ripgrep",
+        ),
+        pytest.param(False, id="python-fallback"),
+    ],
+)
+async def test_glob_and_grep_skip_git_directory(tmp_path: Path, monkeypatch, use_ripgrep: bool):
+    if not use_ripgrep:
+        monkeypatch.setattr("openharness.tools.grep_tool.shutil.which", lambda _: None)
+        monkeypatch.setattr("openharness.tools.glob_tool.shutil.which", lambda _: None)
+    (tmp_path / "app.py").write_text("def parse_config():\n    pass\n", encoding="utf-8")
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "ci.yml").write_text("run: python -m app.parse_config\n", encoding="utf-8")
+    (tmp_path / ".git" / "logs").mkdir(parents=True)
+    (tmp_path / ".git" / "COMMIT_EDITMSG").write_text("Fix parse_config\n", encoding="utf-8")
+    (tmp_path / ".git" / "logs" / "HEAD").write_text("commit: Fix parse_config\n", encoding="utf-8")
+    context = ToolExecutionContext(cwd=tmp_path)
+
+    grep_result = await GrepTool().execute(GrepToolInput(pattern="parse_config"), context)
+    glob_result = await GlobTool().execute(GlobToolInput(pattern="**/*"), context)
+
+    def paths(output: str) -> set[str]:
+        return {
+            line.split(":", 1)[0].replace("\\", "/").removeprefix("./")
+            for line in output.splitlines()
+        }
+
+    assert paths(grep_result.output) == {"app.py", ".github/workflows/ci.yml"}
+    globbed = paths(glob_result.output)
+    assert {"app.py", ".github/workflows/ci.yml"} <= globbed
+    assert not [path for path in globbed if path == ".git" or path.startswith(".git/")]
 
 
 @pytest.mark.asyncio

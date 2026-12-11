@@ -85,7 +85,11 @@ class GrepTool(BaseTool):
         # Python fallback (kept for portability).
         return ToolResult(
             output=_python_grep_files(
-                paths=root.glob(arguments.file_glob),
+                paths=(
+                    path
+                    for path in root.glob(arguments.file_glob)
+                    if ".git" not in path.parts[len(root.parts) :]
+                ),
                 pattern=arguments.pattern,
                 case_sensitive=arguments.case_sensitive,
                 limit=arguments.limit,
@@ -189,6 +193,9 @@ async def _rg_grep(
         cmd.append("-i")
     if file_glob:
         cmd.extend(["--glob", file_glob])
+    # `--hidden` would also search the .git directory. Exclude it after
+    # `file_glob`: when two globs match a path, ripgrep applies the later one.
+    cmd.extend(["--glob", "!.git"])
     # `--` ensures patterns like `-foo` aren't parsed as flags.
     cmd.extend(["--", pattern, "."])
 
