@@ -228,3 +228,30 @@ class TestSensitivePathProtection:
         checker = PermissionChecker(PermissionSettings(mode=PermissionMode.FULL_AUTO))
         decision = checker.evaluate("read_file", is_read_only=True, file_path=test_path)
         assert decision.allowed is False, f"Pattern {pattern!r} did not block {test_path}"
+
+
+
+def test_allowed_tools_does_not_bypass_denied_commands():
+    checker = PermissionChecker(
+        PermissionSettings(
+            mode=PermissionMode.DEFAULT,
+            allowed_tools=["bash"],
+            denied_commands=["rm -rf *"],
+        )
+    )
+    decision = checker.evaluate("bash", is_read_only=False, command="rm -rf /tmp/test")
+    assert decision.allowed is False
+    assert "rm -rf *" in decision.reason
+
+
+def test_allowed_tools_does_not_bypass_path_deny_rule():
+    checker = PermissionChecker(
+        PermissionSettings(
+            mode=PermissionMode.DEFAULT,
+            allowed_tools=["write_file"],
+            path_rules=[PathRuleConfig(pattern="/etc/*", allow=False)],
+        )
+    )
+    decision = checker.evaluate("write_file", is_read_only=False, file_path="/etc/hosts")
+    assert decision.allowed is False
+    assert "/etc/*" in decision.reason
