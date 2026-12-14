@@ -16,6 +16,7 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 
 ### Fixed
 
+- Compaction keeps all parallel tool results in the recent messages it preserves, even when one turn contains more than five results.
 - MiniMax model IDs now omit trailing context-window labels such as `[1M]` when sent to the API.
 - Gemini tool-call signatures survive session snapshots and are replayed with the original tool calls.
 - The skills prompt includes a concrete `skill` tool invocation.

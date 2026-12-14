@@ -448,6 +448,39 @@ async def test_compact_conversation_runs_hooks_and_preserves_carryover_state(tmp
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("automatic", [False, True])
+async def test_compaction_keeps_all_parallel_results_in_preserved_turn(automatic):
+    calls = [ToolUseBlock(id=f"read_{i}", name="read_file") for i in range(6)]
+    results = [
+        ToolResultBlock(tool_use_id=call.id, content=f"Evidence from {call.id} " * 50)
+        for call in calls
+    ]
+    messages = [
+        ConversationMessage.from_user_text("Compare the source files"),
+        ConversationMessage(role="assistant", content=[ToolUseBlock(id="old", name="read_file")]),
+        ConversationMessage.from_user_content([ToolResultBlock(tool_use_id="old", content="old " * 100)]),
+        ConversationMessage(role="assistant", content=calls),
+        ConversationMessage.from_user_content(results),
+    ]
+    client = _CompactApiClient(["<summary>Earlier work</summary>"])
+    if automatic:
+        rebuilt, changed = await auto_compact_if_needed(
+            messages, api_client=client, model="claude-test", state=AutoCompactState(),
+            preserve_recent=1, force=True,
+        )
+        assert changed
+        assert rebuilt[2].content[0].content == "[Old tool result content cleared]"
+    else:
+        compacted = await compact_conversation(
+            messages, api_client=client, model="claude-test", preserve_recent=1,
+        )
+        rebuilt = build_post_compact_messages(compacted)
+
+    assert rebuilt[-2].tool_uses == calls
+    assert rebuilt[-1].content == results
+
+
+@pytest.mark.asyncio
 async def test_compact_conversation_keeps_tool_pair_when_boundary_would_split_it():
     messages = [
         ConversationMessage.from_user_text("alpha"),

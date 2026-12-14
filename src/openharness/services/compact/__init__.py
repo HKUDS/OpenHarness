@@ -809,8 +809,12 @@ def microcompact_messages(
     messages: list[ConversationMessage],
     *,
     keep_recent: int = DEFAULT_KEEP_RECENT,
+    preserve_recent: int = 0,
 ) -> tuple[list[ConversationMessage], int]:
     """Clear old compactable tool results, keeping the most recent *keep_recent*.
+
+    Also protect every result in the last *preserve_recent* messages. A single
+    parallel turn can contain more results than the per-tool retention limit.
 
     This is the cheap first pass — no LLM call required. Tool result content
     is replaced with :data:`TIME_BASED_MC_CLEARED_MESSAGE`.
@@ -825,6 +829,13 @@ def microcompact_messages(
         return messages, 0
 
     keep_set = set(all_ids[-keep_recent:])
+    if preserve_recent > 0:
+        keep_set.update(
+            block.tool_use_id
+            for message in messages[-preserve_recent:]
+            for block in message.content
+            if isinstance(block, ToolResultBlock)
+        )
     clear_set = set(all_ids) - keep_set
 
     tokens_saved = 0
@@ -1161,7 +1172,7 @@ async def compact_conversation(
         )
 
     # Step 1: microcompact to reduce tokens cheaply
-    messages, tokens_freed = microcompact_messages(messages, keep_recent=DEFAULT_KEEP_RECENT)
+    messages, tokens_freed = microcompact_messages(messages, preserve_recent=preserve_recent)
 
     pre_compact_tokens = estimate_message_tokens(messages)
     log.info("Compacting conversation: %d messages, ~%d tokens", len(messages), pre_compact_tokens)
@@ -1522,7 +1533,7 @@ async def auto_compact_if_needed(
     )
 
     # Try microcompact first — may be enough
-    messages, tokens_freed = microcompact_messages(messages)
+    messages, tokens_freed = microcompact_messages(messages, preserve_recent=preserve_recent)
     _record_compact_checkpoint(
         carryover_metadata,
         checkpoint="query_microcompact_end",
