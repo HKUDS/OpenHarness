@@ -507,7 +507,7 @@ class InProcessBackend:
             raise ValueError(
                 f"Invalid agent_id {agent_id!r}: expected 'agentName@teamName'"
             )
-        agent_name, team_name = agent_id.split("@", 1)
+        _, team_name = agent_id.split("@", 1)
 
         from openharness.swarm.mailbox import MailboxMessage
 
@@ -522,7 +522,7 @@ class InProcessBackend:
             },
             timestamp=message.timestamp and float(message.timestamp) or time.time(),
         )
-        mailbox = TeammateMailbox(team_name=team_name, agent_id=agent_name)
+        mailbox = TeammateMailbox(team_name=team_name, agent_id=agent_id)
         await mailbox.write(msg)
         logger.debug("[InProcessBackend] sent message to %s", agent_id)
 
