@@ -101,11 +101,7 @@ class PermissionChecker:
         if tool_name in self._settings.denied_tools:
             return PermissionDecision(allowed=False, reason=f"{tool_name} is explicitly denied")
 
-        # Explicit tool allow list
-        if tool_name in self._settings.allowed_tools:
-            return PermissionDecision(allowed=True, reason=f"{tool_name} is explicitly allowed")
-
-        # Check path-level rules
+        # Check path-level deny rules before allowlists
         if file_path and self._path_rules:
             for candidate_path in _policy_match_paths(file_path):
                 for rule in self._path_rules:
@@ -116,7 +112,7 @@ class PermissionChecker:
                                 reason=f"Path {file_path} matches deny rule: {rule.pattern}",
                             )
 
-        # Check command deny patterns (e.g. deny "rm -rf /")
+        # Check command deny patterns before allowlists (e.g. deny "rm -rf /")
         if command:
             for pattern in getattr(self._settings, "denied_commands", []):
                 if isinstance(pattern, str) and fnmatch.fnmatch(command, pattern):
@@ -124,6 +120,10 @@ class PermissionChecker:
                         allowed=False,
                         reason=f"Command matches deny pattern: {pattern}",
                     )
+
+        # Explicit tool allow list
+        if tool_name in self._settings.allowed_tools:
+            return PermissionDecision(allowed=True, reason=f"{tool_name} is explicitly allowed")
 
         # Full auto: allow everything
         if self._settings.mode == PermissionMode.FULL_AUTO:
