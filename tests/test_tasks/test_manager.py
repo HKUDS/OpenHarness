@@ -239,6 +239,50 @@ async def test_stop_task_notifies_completion_once_with_exit_code(tmp_path: Path,
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("code", [0, 7, None])
+async def test_stop_preserves_exit_while_completion_hook_runs(tmp_path: Path, monkeypatch, code):
+    monkeypatch.setenv("OPENHARNESS_DATA_DIR", str(tmp_path / "data"))
+    manager = BackgroundTaskManager()
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    seen = []
+
+    async def on_complete(task):
+        seen.append((task.status, task.return_code, task.ended_at))
+        entered.set()
+        await release.wait()
+
+    manager.register_completion_listener(on_complete)
+    try:
+        command = "input()" if code is None else f"raise SystemExit({code})"
+        task = await manager.create_shell_task(
+            argv=[sys.executable, "-c", command],
+            description="finished",
+            cwd=tmp_path,
+        )
+        waiter = manager._waiters[task.id]
+        if code is None:
+            await manager.stop_task(task.id)
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        assert (task.status, task.return_code, task.ended_at) == seen[0]
+        for _ in range(2):
+            stopped = await asyncio.wait_for(manager.stop_task(task.id), timeout=2)
+            assert (stopped.status, stopped.return_code, stopped.ended_at) == seen[0]
+        release.set()
+        await asyncio.wait_for(waiter, timeout=5)
+        assert len(seen) == 1
+        if code is None:
+            assert task.status == "killed"
+            assert task.return_code is not None
+        else:
+            assert task.status == ("completed" if code == 0 else "failed")
+            assert task.return_code == code
+    finally:
+        release.set()
+        await manager.aclose()
+
+
+@pytest.mark.asyncio
 async def test_completion_listener_fires_when_task_finishes(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("OPENHARNESS_DATA_DIR", str(tmp_path / "data"))
     manager = BackgroundTaskManager()

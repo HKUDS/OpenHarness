@@ -20,6 +20,7 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 - Gemini tool-call signatures survive session snapshots and are replayed with the original tool calls.
 - The skills prompt includes a concrete `skill` tool invocation.
 - OHMO gateway startup waits for the child to report readiness. Restart requests from the gateway's own shell are handled by the running gateway itself.
+- Stopping a finished background task while a completion hook runs now returns the original result without signaling the exited process or changing its end time.
 
 - The `config` tool validates changes using the settings schema before saving them, including structured fields and fields without a current value.
 - Interactive `--debug` reaches the backend, and MCP connection logs report status without including command arguments, request URLs, or credentials.

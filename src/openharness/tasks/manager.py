@@ -208,8 +208,9 @@ class BackgroundTaskManager:
             await process.wait()
         await _close_process_stdin(process)
 
-        task.return_code = process.returncode
-        task.ended_at = time.time()
+        if self._processes.get(task_id) is process:
+            task.return_code = process.returncode
+            task.ended_at = time.time()
         return task
 
     async def write_to_task(self, task_id: str, data: str) -> None:
@@ -265,10 +266,15 @@ class BackgroundTaskManager:
         task.return_code = return_code
         if task.status != "killed":
             task.status = "completed" if return_code == 0 else "failed"
-        task.ended_at = time.time()
-        await self._notify_completion_listeners(task)
+        if task.ended_at is None:
+            task.ended_at = time.time()
+        # Hooks can take time. Retire the process before exposing its result,
+        # but keep the waiter so restarts still wait for the hooks to finish.
         self._processes.pop(task_id, None)
-        self._waiters.pop(task_id, None)
+        try:
+            await self._notify_completion_listeners(task)
+        finally:
+            self._waiters.pop(task_id, None)
 
     async def _copy_output(self, task_id: str, process: asyncio.subprocess.Process) -> None:
         if process.stdout is None:
