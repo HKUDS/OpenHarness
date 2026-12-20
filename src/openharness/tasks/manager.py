@@ -104,11 +104,20 @@ class BackgroundTaskManager:
             env=dict(env) if env is not None else None,
             argv=list(argv) if argv is not None else None,
         )
-        output_path.write_text("", encoding="utf-8")
+        output_path.touch(exist_ok=False)
+        try:
+            process = await self._spawn_process(record)
+        except BaseException:
+            try:
+                output_path.unlink(missing_ok=True)
+            except OSError:
+                log.warning("Could not remove log for unstarted task %s", task_id, exc_info=True)
+            raise
+
         self._tasks[task_id] = record
         self._output_locks[task_id] = asyncio.Lock()
         self._input_locks[task_id] = asyncio.Lock()
-        await self._start_process(task_id)
+        self._track_process(task_id, process)
         return record
 
     async def create_agent_task(
@@ -287,13 +296,10 @@ class BackgroundTaskManager:
             raise ValueError(f"No task found with ID: {task_id}")
         return task
 
-    async def _start_process(self, task_id: str) -> asyncio.subprocess.Process:
-        task = self._require_task(task_id)
+    async def _spawn_process(self, task: TaskRecord) -> asyncio.subprocess.Process:
         if task.command is None and task.argv is None:
-            raise ValueError(f"Task {task_id} does not have a command or argv to run")
+            raise ValueError(f"Task {task.id} does not have a command or argv to run")
 
-        generation = self._generations.get(task_id, 0) + 1
-        self._generations[task_id] = generation
         # Merge task-specific env vars on top of the parent process environment
         # so the child sees both. Passing ``None`` lets the OS inherit env
         # directly, which is the legacy behaviour for plain shell tasks.
@@ -326,11 +332,15 @@ class BackgroundTaskManager:
                 stderr=asyncio.subprocess.STDOUT,
                 env=merged_env,
             )
+        return process
+
+    def _track_process(self, task_id: str, process: asyncio.subprocess.Process) -> None:
+        generation = self._generations.get(task_id, 0) + 1
+        self._generations[task_id] = generation
         self._processes[task_id] = process
         self._waiters[task_id] = asyncio.create_task(
             self._watch_process(task_id, process, generation)
         )
-        return process
 
     async def _ensure_writable_process(
         self,
@@ -352,15 +362,20 @@ class BackgroundTaskManager:
             await waiter
 
         restart_count = int(task.metadata.get("restart_count", "0")) + 1
+        process = await self._spawn_process(task)
         task.metadata["restart_count"] = str(restart_count)
         task.metadata["status_note"] = "Task restarted; prior interactive context was not preserved."
         task.status = "running"
         task.started_at = time.time()
         task.ended_at = None
         task.return_code = None
-        with task.output_file.open("ab") as handle:
-            handle.write(_TASK_RESTART_NOTICE.encode("utf-8"))
-        return await self._start_process(task.id)
+        self._track_process(task.id, process)
+        try:
+            with task.output_file.open("ab") as handle:
+                handle.write(_TASK_RESTART_NOTICE.encode("utf-8"))
+        except OSError:
+            log.warning("Could not log restart for task %s", task.id, exc_info=True)
+        return process
 
     async def _notify_completion_listeners(self, task: TaskRecord) -> None:
         snapshot = replace(task, metadata=dict(task.metadata))

@@ -260,3 +260,58 @@ async def test_completion_listener_fires_when_task_finishes(tmp_path: Path, monk
     await asyncio.wait_for(done.wait(), timeout=5)
 
     assert seen == [(task.id, "completed", 0)]
+
+
+@pytest.mark.asyncio
+async def test_failed_spawn_leaves_no_running_task_or_log(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("OPENHARNESS_DATA_DIR", str(tmp_path / "data"))
+    manager = BackgroundTaskManager()
+
+    with pytest.raises(FileNotFoundError):
+        await manager.create_shell_task(
+            argv=[sys.executable, "-c", "pass"],
+            description="missing directory",
+            cwd=tmp_path / "missing",
+        )
+
+    assert manager.list_tasks() == []
+    assert not list((tmp_path / "data" / "tasks").glob("*.log"))
+
+
+@pytest.mark.asyncio
+async def test_failed_agent_restart_preserves_result_until_retry(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("OPENHARNESS_DATA_DIR", str(tmp_path / "data"))
+    manager = BackgroundTaskManager()
+    seen = []
+    manager.register_completion_listener(lambda task: seen.append((task.status, task.return_code)))
+    cwd = tmp_path / "work"
+    cwd.mkdir()
+    try:
+        task = await manager.create_agent_task(
+            argv=[sys.executable, "-c", "print(input())"],
+            prompt="first",
+            description="echo",
+            cwd=cwd,
+        )
+        await asyncio.wait_for(manager._waiters[task.id], timeout=5)
+        ended_at = task.ended_at
+        cwd.rmdir()
+        with pytest.raises(FileNotFoundError):
+            await manager.write_to_task(task.id, "missed")
+
+        assert manager.list_tasks(status="running") == []
+        assert (task.status, task.return_code, task.ended_at) == ("completed", 0, ended_at)
+        assert "restart_count" not in task.metadata
+        assert manager.read_task_output(task.id) == "first\n"
+        assert seen == [("completed", 0)]
+
+        cwd.mkdir()
+        await manager.write_to_task(task.id, "retry")
+        await asyncio.wait_for(manager._waiters[task.id], timeout=5)
+        assert task.metadata["restart_count"] == "1"
+        assert seen == [("completed", 0), ("completed", 0)]
+        output = manager.read_task_output(task.id)
+        assert output.count("Agent task restarted") == 1
+        assert output.endswith("retry\n")
+    finally:
+        await manager.aclose()
