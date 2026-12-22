@@ -47,6 +47,7 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 - Codex subscription requests now pass reasoning effort separately, enabling `gpt-5.5` with `xhigh` effort instead of treating `gpt-5.5 xhigh` as an unsupported model name.
 - Telegram channel now delivers replies again under `ohmo init --no-interactive` and other configs that do not write a `reply_to_message` field. `TelegramConfig` declares `reply_to_message: bool = True` so the attribute access in `TelegramChannel.send` no longer raises `AttributeError` and outbound progress/tool-hint/final messages are sent as expected. See issue #243.
 - Interrupting a tool-driven turn after a tool finishes now preserves its result, so `/continue` resumes the pending model turn instead of losing that result.
+- The `config` tool now refuses writes to security-sensitive settings (`permission`, `hooks`, `mcp_servers`, `sandbox`, `enabled_plugins`, `allow_project_plugins`, `web.proxy`) that persist across sessions and could let a prompt-injected session persist its own escalation. Users who want these changed edit the settings file directly.
 
 ## [0.1.9] - 2026-05-07
 

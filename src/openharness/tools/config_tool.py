@@ -19,6 +19,30 @@ class ConfigToolInput(BaseModel):
     value: str | None = Field(default=None)
 
 
+# Settings the agent must not write through this tool. These change the
+# permission model, spawn processes, or import code at the next session, and
+# they persist in settings.json across restarts: a prompt-injected session
+# could otherwise persist its own escalation (e.g. permission.mode=full_auto,
+# a hook whose command runs on the next event, or an MCP stdio command).
+# Users who want these changed edit the settings file directly.
+AGENT_SET_DENIED_ROOTS = frozenset(
+    {
+        "permission",
+        "hooks",
+        "mcp_servers",
+        "sandbox",
+        "enabled_plugins",
+        "allow_project_plugins",
+    }
+)
+AGENT_SET_DENIED_KEYS = frozenset({"web.proxy"})
+
+
+def _is_agent_set_denied(key: str) -> bool:
+    root = key.split(".", 1)[0]
+    return key in AGENT_SET_DENIED_KEYS or root in AGENT_SET_DENIED_ROOTS
+
+
 class ConfigTool(BaseTool):
     """Read or update OpenHarness settings."""
 
@@ -32,6 +56,15 @@ class ConfigTool(BaseTool):
         if arguments.action == "show":
             return ToolResult(output=settings.model_dump_json(indent=2))
         if arguments.action == "set" and arguments.key and arguments.value is not None:
+            if _is_agent_set_denied(arguments.key):
+                return ToolResult(
+                    output=(
+                        f"Refusing to set {arguments.key}: it is a security-sensitive setting "
+                        "(permissions, hooks, MCP servers, sandbox, plugins, or proxy) that "
+                        "persists across sessions. Edit it directly in the settings file."
+                    ),
+                    is_error=True,
+                )
             target = settings
             *parents, leaf = arguments.key.split(".")
             for part in parents:
