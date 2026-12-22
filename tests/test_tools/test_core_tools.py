@@ -236,10 +236,10 @@ async def test_config_tool_validates_settings_before_persisting(tmp_path, monkey
     save_settings(load_settings())
 
     updates = (
+        ("memory", '{"max_files": 6}'),
+        ("web", '{"resolution_mode": "manual"}'),
         ("web.synthetic_dns_cidrs", "10.0.0.0/8, 192.168.0.0/16"),
-        ("enabled_plugins", '{"sample": "false"}'),
         ("memory.context_window_tokens", "12000"),
-        ("sandbox.docker", '{"extra_env": {"STATUS": "ready"}}'),
         ("verbose", " yes "),
     )
     for key, value in updates:
@@ -248,14 +248,14 @@ async def test_config_tool_validates_settings_before_persisting(tmp_path, monkey
 
     settings = load_settings()
     assert settings.web.synthetic_dns_cidrs == ["10.0.0.0/8", "192.168.0.0/16"]
-    assert settings.enabled_plugins == {"sample": False}
+    assert settings.memory.max_files == 6
     assert settings.memory.context_window_tokens == 12000
-    assert settings.sandbox.docker.extra_env == {"STATUS": "ready"}
+    assert settings.web.resolution_mode == "manual"
     assert settings.verbose is True
 
     invalid_updates = (
         ("web.synthetic_dns_cidrs", '["valid", 123]'),
-        ("enabled_plugins", '{"sample": "invalid"}'),
+        ("memory", '{"max_files": "invalid"}'),
         ("memory.context_window_tokens", "invalid"),
     )
     for key, value in invalid_updates:
