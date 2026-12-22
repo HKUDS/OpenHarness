@@ -242,7 +242,7 @@ async def start_in_process_teammate(
     )
     set_teammate_context(ctx)
 
-    mailbox = TeammateMailbox(team_name=config.team, agent_id=agent_id)
+    mailbox = TeammateMailbox(team_name=config.team, agent_id=config.name)
 
     logger.debug("[in_process] %s: starting", agent_id)
 
