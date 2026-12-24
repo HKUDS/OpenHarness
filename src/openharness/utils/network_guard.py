@@ -96,23 +96,24 @@ def parse_synthetic_dns_cidrs(value: str | None = None) -> tuple[_IPNetwork, ...
     return tuple(networks)
 
 
-async def ensure_public_http_url(url: str) -> None:
-    """Reject loopback, private-network, and other non-public HTTP targets."""
+async def ensure_public_http_url(url: str) -> tuple[_IPAddress, ...]:
+    """Reject non-public HTTP targets and return the addresses that were checked."""
     parsed = _validated_parsed_http_url(url)
     hostname = _normalized_hostname(parsed.hostname)
     literal = _parse_ip_literal(hostname)
     if literal is not None:
         _ensure_global_literal_ip(literal)
-        return
+        return (literal,)
     _ensure_not_local_hostname(hostname)
     port = parsed.port or _DEFAULT_PORTS[parsed.scheme]
-    addresses = await _resolve_host_addresses(hostname, port)
+    addresses = await _resolve_host_addresses(_request_hostname(url), port)
     if not addresses:
         raise NetworkGuardError(f"target host did not resolve: {hostname}")
 
     blocked = sorted({str(address) for address in addresses if not address.is_global})
     if blocked:
         raise NetworkGuardError(_format_blocked_addresses(blocked, include_synthetic_dns_hint=True))
+    return tuple(addresses)
 
 
 async def ensure_http_url_allowed(
@@ -120,15 +121,63 @@ async def ensure_http_url_allowed(
     *,
     mode: ResolutionMode,
     synthetic_cidrs: tuple[_IPNetwork, ...] = (),
-) -> None:
-    """Validate one outbound URL according to the configured resolution mode."""
+) -> tuple[_IPAddress, ...]:
+    """Validate one outbound URL according to the configured resolution mode.
+
+    Returns the addresses the request may connect to. The tuple is empty in proxy
+    mode, where the proxy resolves the target.
+    """
     if mode is ResolutionMode.DIRECT:
-        await ensure_public_http_url(url)
-        return
+        return await ensure_public_http_url(url)
     if mode is ResolutionMode.PROXY:
         _ensure_proxy_safe_http_url(url)
-        return
-    await _ensure_synthetic_dns_safe_http_url(url, synthetic_cidrs=synthetic_cidrs)
+        return ()
+    return await _ensure_synthetic_dns_safe_http_url(url, synthetic_cidrs=synthetic_cidrs)
+
+
+class _PinnedAddressTransport(httpx.AsyncHTTPTransport):
+    """Connect only to addresses that passed validation.
+
+    Letting the HTTP client look the host up again would allow a DNS server to
+    answer with a private address after the check. The request keeps its original
+    host for the Host header, TLS SNI, and certificate verification.
+    """
+
+    def __init__(self) -> None:
+        # Connections are pooled by address, so reusing one could send a request
+        # over a TLS session that was verified for a different host.
+        super().__init__(trust_env=False, limits=httpx.Limits(max_keepalive_connections=0))
+        self.addresses: tuple[_IPAddress, ...] = ()
+
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if not self.addresses:
+            raise NetworkGuardError("no validated address to connect to")
+
+        extensions = {
+            **request.extensions,
+            "sni_hostname": request.url.raw_host.decode("ascii"),
+        }
+        timeout = dict(request.extensions.get("timeout", {}))
+        if timeout.get("connect") is not None:
+            # Share the budget so an unreachable address leaves time for the next.
+            timeout["connect"] /= len(self.addresses)
+            extensions["timeout"] = timeout
+
+        connect_error: httpx.TransportError | None = None
+        for address in self.addresses:
+            pinned_request = httpx.Request(
+                request.method,
+                request.url.copy_with(host=str(address)),
+                headers=request.headers,
+                stream=request.stream,
+                extensions=extensions,
+            )
+            try:
+                return await super().handle_async_request(pinned_request)
+            except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+                connect_error = exc
+        assert connect_error is not None
+        raise connect_error
 
 
 async def fetch_public_http_response(
@@ -158,18 +207,24 @@ async def fetch_public_http_response(
         else ()
     )
 
+    # A proxy resolves the target itself, so there is no local connection to pin.
+    transport = None if resolved_proxy else _PinnedAddressTransport()
+
     async with httpx.AsyncClient(
         follow_redirects=False,
         timeout=timeout,
         trust_env=False,
         proxy=resolved_proxy,
+        transport=transport,
     ) as client:
         for redirect_count in range(max_redirects + 1):
-            await ensure_http_url_allowed(
+            addresses = await ensure_http_url_allowed(
                 current_url,
                 mode=mode,
                 synthetic_cidrs=synthetic_cidrs,
             )
+            if transport is not None:
+                transport.addresses = addresses
             response = await client.get(
                 current_url,
                 params=current_params,
@@ -230,7 +285,7 @@ async def _ensure_synthetic_dns_safe_http_url(
     url: str,
     *,
     synthetic_cidrs: tuple[_IPNetwork, ...],
-) -> None:
+) -> tuple[_IPAddress, ...]:
     """Validate a URL in a user-declared synthetic DNS environment."""
     if not synthetic_cidrs:
         raise NetworkGuardError(
@@ -241,10 +296,10 @@ async def _ensure_synthetic_dns_safe_http_url(
     literal = _parse_ip_literal(hostname)
     if literal is not None:
         _ensure_global_literal_ip(literal)
-        return
+        return (literal,)
     _ensure_not_local_hostname(hostname)
     port = parsed.port or _DEFAULT_PORTS[parsed.scheme]
-    addresses = await _resolve_host_addresses(hostname, port)
+    addresses = await _resolve_host_addresses(_request_hostname(url), port)
     if not addresses:
         raise NetworkGuardError(f"target host did not resolve: {hostname}")
 
@@ -257,13 +312,14 @@ async def _ensure_synthetic_dns_safe_http_url(
     )
     if blocked:
         raise NetworkGuardError(_format_blocked_addresses(blocked))
+    return tuple(addresses)
 
 
-async def _resolve_host_addresses(host: str, port: int) -> set[_IPAddress]:
-    """Resolve a host into concrete IP addresses."""
+async def _resolve_host_addresses(host: str, port: int) -> tuple[_IPAddress, ...]:
+    """Resolve a host into unique IP addresses, in the resolver's preferred order."""
     literal = _parse_ip_literal(host)
     if literal is not None:
-        return {literal}
+        return (literal,)
 
     try:
         infos = await asyncio.to_thread(
@@ -276,7 +332,7 @@ async def _resolve_host_addresses(host: str, port: int) -> set[_IPAddress]:
     except OSError as exc:
         raise NetworkGuardError(f"could not resolve target host {host}: {exc}") from exc
 
-    addresses: set[_IPAddress] = set()
+    addresses: list[_IPAddress] = []
     for family, _, _, _, sockaddr in infos:
         if family in (socket.AF_INET, socket.AF_INET6):
             candidate = sockaddr[0]
@@ -285,9 +341,9 @@ async def _resolve_host_addresses(host: str, port: int) -> set[_IPAddress]:
         if not isinstance(candidate, str):
             continue
         parsed = _parse_ip_literal(candidate)
-        if parsed is not None:
-            addresses.add(parsed)
-    return addresses
+        if parsed is not None and parsed not in addresses:
+            addresses.append(parsed)
+    return tuple(addresses)
 
 
 def _parse_ip_literal(value: str) -> _IPAddress | None:
@@ -307,6 +363,14 @@ def _validated_parsed_http_url(url: str) -> ParseResult:
 def _normalized_hostname(hostname: str | None) -> str:
     assert hostname is not None  # covered by validate_http_url
     return hostname.rstrip(".").lower()
+
+
+def _request_hostname(url: str) -> str:
+    """Return the ASCII host name httpx sends, so the same name is resolved."""
+    try:
+        return httpx.URL(url).raw_host.decode("ascii")
+    except httpx.InvalidURL as exc:
+        raise NetworkGuardError(f"invalid HTTP URL: {exc}") from exc
 
 
 def _ensure_global_literal_ip(address: _IPAddress) -> None:
