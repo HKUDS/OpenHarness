@@ -16,6 +16,7 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 
 ### Fixed
 
+- `web_fetch` and `web_search` now connect only to the addresses that passed the private-network check, on every redirect hop, so a DNS answer that changes after the check (DNS rebinding) can no longer reach internal services. See issue #404.
 - MiniMax model IDs now omit trailing context-window labels such as `[1M]` when sent to the API.
 - Gemini tool-call signatures survive session snapshots and are replayed with the original tool calls.
 - The skills prompt includes a concrete `skill` tool invocation.
