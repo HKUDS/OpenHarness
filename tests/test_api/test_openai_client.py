@@ -325,6 +325,14 @@ def test_openai_client_uses_bearer_authorization_header():
     assert client._client.default_headers["Authorization"] == "Bearer test-key"
 
 
+def test_openai_client_sends_app_title_to_trustedrouter_only():
+    trustedrouter = OpenAICompatibleClient(api_key="test-key", base_url="https://api.trustedrouter.com/v1")
+    other = OpenAICompatibleClient(api_key="test-key", base_url="https://example.com/v1")
+
+    assert trustedrouter._client.default_headers["X-Title"] == "OpenHarness"
+    assert "X-Title" not in other._client.default_headers
+
+
 
 class TestStreamMessageTokenParams:
     @pytest.mark.asyncio
