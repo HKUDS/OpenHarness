@@ -931,3 +931,67 @@ class TestModelScopeProvider:
         assert materialized.model == "deepseek-ai/DeepSeek-V4-Flash"
         assert materialized.provider == "modelscope"
         assert materialized.api_format == "openai"
+
+
+class TestTrustedRouterProvider:
+    """Tests for TrustedRouter provider profile and auth integration."""
+
+    def test_trustedrouter_in_default_provider_profiles(self):
+        from openharness.config.settings import default_provider_profiles
+
+        profiles = default_provider_profiles()
+        assert "trustedrouter" in profiles
+        profile = profiles["trustedrouter"]
+        assert profile.provider == "trustedrouter"
+        assert profile.api_format == "openai"
+        assert profile.auth_source == "trustedrouter_api_key"
+        assert profile.default_model == "deepseek/deepseek-v4-flash"
+        assert profile.base_url == "https://api.trustedrouter.com/v1"
+
+    def test_auth_source_provider_name_trustedrouter(self):
+        from openharness.config.settings import auth_source_provider_name
+
+        assert auth_source_provider_name("trustedrouter_api_key") == "trustedrouter"
+
+    def test_default_auth_source_for_trustedrouter_provider(self):
+        from openharness.config.settings import default_auth_source_for_provider
+
+        assert default_auth_source_for_provider("trustedrouter") == "trustedrouter_api_key"
+
+    def test_resolve_auth_reads_trustedrouter_api_key_env(self, monkeypatch):
+        monkeypatch.setenv("TRUSTEDROUTER_API_KEY", "trustedrouter-test-key")
+        settings = Settings(
+            active_profile="trustedrouter",
+            profiles={
+                "trustedrouter": ProviderProfile(
+                    label="TrustedRouter",
+                    provider="trustedrouter",
+                    api_format="openai",
+                    auth_source="trustedrouter_api_key",
+                    default_model="deepseek/deepseek-v4-flash",
+                    base_url="https://api.trustedrouter.com/v1",
+                )
+            },
+        )
+        resolved = settings.resolve_auth()
+        assert resolved.value == "trustedrouter-test-key"
+        assert "TRUSTEDROUTER_API_KEY" in resolved.source
+
+    def test_trustedrouter_profile_materializes_default_model(self):
+        settings = Settings(
+            active_profile="trustedrouter",
+            profiles={
+                "trustedrouter": ProviderProfile(
+                    label="TrustedRouter",
+                    provider="trustedrouter",
+                    api_format="openai",
+                    auth_source="trustedrouter_api_key",
+                    default_model="deepseek/deepseek-v4-flash",
+                    base_url="https://api.trustedrouter.com/v1",
+                )
+            },
+        )
+        materialized = settings.materialize_active_profile()
+        assert materialized.model == "deepseek/deepseek-v4-flash"
+        assert materialized.provider == "trustedrouter"
+        assert materialized.api_format == "openai"

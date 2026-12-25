@@ -279,6 +279,14 @@ def default_provider_profiles() -> dict[str, ProviderProfile]:
             default_model="deepseek-ai/DeepSeek-V4-Flash",
             base_url="https://api-inference.modelscope.cn/v1",
         ),
+        "trustedrouter": ProviderProfile(
+            label="TrustedRouter",
+            provider="trustedrouter",
+            api_format="openai",
+            auth_source="trustedrouter_api_key",
+            default_model="deepseek/deepseek-v4-flash",
+            base_url="https://api.trustedrouter.com/v1",
+        ),
     }
 
 
@@ -371,6 +379,7 @@ def auth_source_provider_name(auth_source: str) -> str:
         "minimax_api_key": "minimax",
         "nvidia_api_key": "nvidia",
         "modelscope_api_key": "modelscope",
+        "trustedrouter_api_key": "trustedrouter",
     }
     return mapping.get(auth_source, auth_source)
 
@@ -391,6 +400,7 @@ def auth_source_env_var_candidates(auth_source: str) -> tuple[str, ...]:
         "minimax_api_key": ("OPENHARNESS_MINIMAX_API_KEY", "MINIMAX_API_KEY"),
         "nvidia_api_key": ("OPENHARNESS_NVIDIA_API_KEY", "NVIDIA_API_KEY"),
         "modelscope_api_key": ("OPENHARNESS_MODELSCOPE_API_KEY", "MODELSCOPE_API_KEY"),
+        "trustedrouter_api_key": ("OPENHARNESS_TRUSTEDROUTER_API_KEY", "TRUSTEDROUTER_API_KEY"),
     }
     return mapping.get(auth_source, ())
 
@@ -440,6 +450,8 @@ def default_auth_source_for_provider(provider: str, api_format: str | None = Non
         return "nvidia_api_key"
     if provider == "modelscope":
         return "modelscope_api_key"
+    if provider == "trustedrouter":
+        return "trustedrouter_api_key"
     if provider == "openai" or api_format == "openai":
         return "openai_api_key"
     return "anthropic_api_key"

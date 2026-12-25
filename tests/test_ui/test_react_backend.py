@@ -665,6 +665,18 @@ async def test_backend_host_model_selector_uses_profile_model_allowlist(tmp_path
     assert any(option["value"] == "qwen-vl" and option.get("active") for option in event.select_options)
 
 
+def test_trustedrouter_model_options_use_vendor_prefixed_ids():
+    host = ReactBackendHost(BackendHostConfig(api_client=StaticApiClient("unused")))
+
+    options = host._model_select_options("deepseek/deepseek-v4-flash", "trustedrouter")
+
+    values = [option["value"] for option in options]
+    assert values[0] == "deepseek/deepseek-v4-flash"
+    assert options[0]["active"] is True
+    assert len(values) == len(set(values)) == 15
+    assert all("/" in value for value in values)
+
+
 @pytest.mark.asyncio
 async def test_backend_host_emits_theme_select_request(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)

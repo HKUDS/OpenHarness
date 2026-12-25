@@ -82,6 +82,20 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         is_local=False,
         is_oauth=False,
     ),
+    # TrustedRouter: OpenAI-compatible gateway
+    ProviderSpec(
+        name="trustedrouter",
+        keywords=("trustedrouter",),
+        env_key="TRUSTEDROUTER_API_KEY",
+        display_name="TrustedRouter",
+        backend_type="openai_compat",
+        default_base_url="https://api.trustedrouter.com/v1",
+        detect_by_key_prefix="",
+        detect_by_base_keyword="trustedrouter",
+        is_gateway=True,
+        is_local=False,
+        is_oauth=False,
+    ),
     # AiHubMix: OpenAI-compatible gateway
     ProviderSpec(
         name="aihubmix",
