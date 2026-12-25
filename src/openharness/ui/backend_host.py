@@ -744,6 +744,26 @@ class ReactBackendHost:
                     ("MiniMax-M2.7-highspeed", "MiniMax fast"),
                 ]
             )
+        elif provider_name == "trustedrouter":
+            families.extend(
+                [
+                    ("anthropic/claude-opus-5.6", "Claude Opus"),
+                    ("anthropic/claude-sonnet-5.6", "Claude Sonnet"),
+                    ("openai/gpt-6.3-astra", "GPT-6.3 Astra"),
+                    ("openai/gpt-6.2-sol", "GPT-6.2 Sol"),
+                    ("google/gemini-4-argon", "Gemini 4 Argon"),
+                    ("google/gemini-3.8-flash", "Gemini Flash"),
+                    ("x-ai/grok-4.7", "Grok"),
+                    ("deepseek/deepseek-v4-pro", "DeepSeek Pro"),
+                    ("deepseek/deepseek-v4-flash", "DeepSeek Flash"),
+                    ("qwen/qwen4-max", "Qwen Max"),
+                    ("moonshotai/kimi-k3.1-pro", "Kimi Pro"),
+                    ("z-ai/glm-5.4", "GLM"),
+                    ("mistralai/mistral-large-4", "Mistral Large"),
+                    ("meta/muse-spark-1.3", "Meta Muse"),
+                    ("minimax/minimax-m4", "MiniMax"),
+                ]
+            )
 
         seen: set[str] = set()
         options: list[dict[str, object]] = []

@@ -10,6 +10,7 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 
 - `oh cron status/list/history` and `oh autopilot status/list` now support `--json`.
 - `oh plugin enable` and `oh plugin disable` manage installed plugins from the CLI.
+- Built-in `trustedrouter` provider profile so `oh setup` and `oh provider use trustedrouter` offer TrustedRouter as an OpenAI-compatible gateway, with `TRUSTEDROUTER_API_KEY` auth source.
 
 - Hooks now support a `priority` field (default `0`). Within an event, hooks run highest-priority first, and hooks sharing a priority keep their registration order. This lets users order, for example, a security-check hook ahead of a logging hook regardless of where each is declared in settings or contributed by plugins.
 - `edit_file` and `write_file` in the React TUI now preview a unified diff before applying file changes, let users approve once or for the rest of the session, and skip the extra prompt automatically in `full_auto` mode.

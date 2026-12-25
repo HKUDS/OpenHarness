@@ -106,6 +106,7 @@ oh setup
 
 - OpenAI 官方 API
 - OpenRouter
+- TrustedRouter
 - DashScope
 - DeepSeek
 - GitHub Models
