@@ -9,6 +9,7 @@ import pytest
 
 from openharness.auth.storage import store_credential
 from openharness.config.settings import (
+    LOCAL_ENDPOINT_PLACEHOLDER_API_KEY,
     ProviderProfile,
     Settings,
     display_model_setting,
@@ -931,3 +932,70 @@ class TestModelScopeProvider:
         assert materialized.model == "deepseek-ai/DeepSeek-V4-Flash"
         assert materialized.provider == "modelscope"
         assert materialized.api_format == "openai"
+
+
+def _clear_openai_key_env(monkeypatch, tmp_path):
+    monkeypatch.setenv("OPENHARNESS_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setattr("openharness.auth.storage._keyring_available", lambda: False)
+    for name in ("OPENHARNESS_OPENAI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def _local_profile_settings(base_url: str) -> Settings:
+    return Settings(
+        active_profile="local",
+        profiles={
+            "local": ProviderProfile(
+                label="Local",
+                provider="openai",
+                api_format="openai",
+                auth_source="openai_api_key",
+                default_model="local-model",
+                base_url=base_url,
+            )
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    ["http://localhost:8000/v1", "http://127.0.0.1:11434/v1/", "http://[::1]:8080/v1"],
+)
+def test_resolve_auth_allows_keyless_loopback_openai_endpoint(tmp_path, monkeypatch, base_url):
+    _clear_openai_key_env(monkeypatch, tmp_path)
+    auth = _local_profile_settings(base_url).resolve_auth()
+    assert auth.value == LOCAL_ENDPOINT_PLACEHOLDER_API_KEY
+    assert auth.source == "local_endpoint"
+
+
+def test_resolve_auth_prefers_real_key_for_loopback_endpoint(tmp_path, monkeypatch):
+    _clear_openai_key_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-local-secret")
+    auth = _local_profile_settings("http://localhost:8000/v1").resolve_auth()
+    assert auth.value == "sk-local-secret"
+
+
+@pytest.mark.parametrize("base_url", ["https://api.example.com/v1", "http://localhost.example.com/v1"])
+def test_resolve_auth_still_requires_key_for_remote_openai_endpoint(tmp_path, monkeypatch, base_url):
+    _clear_openai_key_env(monkeypatch, tmp_path)
+    with pytest.raises(ValueError, match="No credentials found"):
+        _local_profile_settings(base_url).resolve_auth()
+
+
+def test_resolve_auth_still_requires_key_for_local_anthropic_endpoint(tmp_path, monkeypatch):
+    _clear_openai_key_env(monkeypatch, tmp_path)
+    settings = _local_profile_settings("http://localhost:8000")
+    profile = settings.profiles["local"].model_copy(
+        update={"provider": "anthropic", "api_format": "anthropic", "auth_source": "anthropic_api_key"}
+    )
+    settings = settings.model_copy(update={"profiles": {"local": profile}})
+    with pytest.raises(ValueError, match="No credentials found"):
+        settings.resolve_auth()
+
+
+def test_profile_status_reports_keyless_loopback_profile_ready(tmp_path, monkeypatch):
+    from openharness.auth.manager import AuthManager
+
+    _clear_openai_key_env(monkeypatch, tmp_path)
+    statuses = AuthManager(_local_profile_settings("http://localhost:8000/v1")).get_profile_statuses()
+    assert statuses["local"]["configured"] is True
