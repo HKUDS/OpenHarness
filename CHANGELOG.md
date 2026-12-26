@@ -16,6 +16,7 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 
 ### Fixed
 
+- OpenAI-format profiles pointing at a loopback server (`localhost`, `127.0.0.1`, `::1`) no longer fail with "No credentials found" when no API key is configured; a placeholder bearer token is sent instead.
 - MiniMax model IDs now omit trailing context-window labels such as `[1M]` when sent to the API.
 - Gemini tool-call signatures survive session snapshots and are replayed with the original tool calls.
 - The skills prompt includes a concrete `skill` tool invocation.

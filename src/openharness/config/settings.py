@@ -9,12 +9,14 @@ Settings are resolved with the following precedence (highest first):
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field
 
@@ -378,6 +380,32 @@ def auth_source_provider_name(auth_source: str) -> str:
 def auth_source_uses_api_key(auth_source: str) -> bool:
     """Return True when the auth source is backed by a user-supplied API key."""
     return auth_source.endswith("_api_key")
+
+
+# Placeholder bearer token for local OpenAI-compatible servers that do not
+# check API keys. The OpenAI SDK refuses to build a client with an empty key.
+LOCAL_ENDPOINT_PLACEHOLDER_API_KEY = "not-needed"
+
+
+def is_keyless_local_openai_profile(profile: ProviderProfile) -> bool:
+    """Return True for an OpenAI-format profile that targets a loopback server.
+
+    Local servers (Ollama, llama.cpp, vLLM, ...) usually accept any bearer
+    token, so such profiles should not be blocked on a missing API key.
+    """
+    if profile.api_format not in {"openai", "openai_compat"}:
+        return False
+    if not auth_source_uses_api_key(profile.auth_source):
+        return False
+    host = urlsplit((profile.base_url or "").strip()).hostname
+    if not host:
+        return False
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def auth_source_env_var_candidates(auth_source: str) -> tuple[str, ...]:
@@ -859,6 +887,15 @@ class Settings(BaseModel):
                 auth_kind="api_key",
                 value=stored,
                 source=f"file:{storage_provider}",
+                state="configured",
+            )
+
+        if is_keyless_local_openai_profile(profile):
+            return ResolvedAuth(
+                provider=provider or storage_provider,
+                auth_kind="api_key",
+                value=LOCAL_ENDPOINT_PLACEHOLDER_API_KEY,
+                source="local_endpoint",
                 state="configured",
             )
 
