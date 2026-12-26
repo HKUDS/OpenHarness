@@ -364,13 +364,13 @@ class OpenAICompatibleClient:
 
         stream = await self._client.chat.completions.create(**params)
         async for chunk in stream:
+            # Usage may arrive with the final choice or in a separate chunk.
+            if chunk.usage:
+                usage_data = {
+                    "input_tokens": chunk.usage.prompt_tokens or 0,
+                    "output_tokens": chunk.usage.completion_tokens or 0,
+                }
             if not chunk.choices:
-                # Usage-only chunk (some providers send this at the end)
-                if chunk.usage:
-                    usage_data = {
-                        "input_tokens": chunk.usage.prompt_tokens or 0,
-                        "output_tokens": chunk.usage.completion_tokens or 0,
-                    }
                 continue
 
             delta = chunk.choices[0].delta
@@ -378,6 +378,10 @@ class OpenAICompatibleClient:
 
             if chunk_finish:
                 finish_reason = chunk_finish
+
+            # Some providers end the stream with a null delta.
+            if delta is None:
+                continue
 
             # Accumulate reasoning_content from thinking models (not shown to user)
             reasoning_piece = getattr(delta, "reasoning_content", None) or ""
@@ -426,13 +430,6 @@ class OpenAICompatibleClient:
                             entry["arguments"] += tc_delta.function.arguments
                     if extra:
                         entry["extra_content"] = extra
-
-            # Usage in chunk (if provider sends it)
-            if chunk.usage:
-                usage_data = {
-                    "input_tokens": chunk.usage.prompt_tokens or 0,
-                    "output_tokens": chunk.usage.completion_tokens or 0,
-                }
 
         # Build the final ConversationMessage
         content: list[ContentBlock] = []
