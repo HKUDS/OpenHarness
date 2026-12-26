@@ -16,6 +16,7 @@ The format is based on Keep a Changelog, and this project currently tracks chang
 
 ### Fixed
 
+- OpenAI-compatible streams now retain the response, finish reason, and token usage when a provider sends a null delta at the end of a turn.
 - MiniMax model IDs now omit trailing context-window labels such as `[1M]` when sent to the API.
 - Gemini tool-call signatures survive session snapshots and are replayed with the original tool calls.
 - The skills prompt includes a concrete `skill` tool invocation.

@@ -9,7 +9,7 @@ import httpx
 
 import pytest
 
-from openharness.api.client import ApiMessageCompleteEvent, ApiMessageRequest
+from openharness.api.client import ApiMessageCompleteEvent, ApiMessageRequest, ApiTextDeltaEvent
 from openharness.api.usage import UsageSnapshot
 from openharness.api.openai_client import (
     OpenAICompatibleClient,
@@ -291,6 +291,41 @@ async def test_openai_client_uses_full_base_url_path_for_requests():
     assert events
     assert seen_urls == ["https://jarodfund.xyz/openai/v1/chat/completions"]
     await http_client.aclose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("separate_usage", [False, True])
+async def test_stream_keeps_text_finish_reason_and_usage_with_null_delta(separate_usage):
+    chunks = [
+        {"choices": [{"index": 0, "delta": {"content": "Hello"}}]},
+        {"choices": [{"index": 0, "delta": None, "finish_reason": "stop"}]},
+    ]
+    if separate_usage:
+        chunks.append({"choices": []})
+    chunks[-1]["usage"] = {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18}
+    base = {"id": "example", "object": "chat.completion.chunk", "created": 0, "model": "test"}
+    stream = "".join(f"data: {json.dumps({**base, **chunk})}\n\n" for chunk in chunks)
+
+    def handler(request):
+        return httpx.Response(
+            200, text=stream + "data: [DONE]\n\n", headers={"Content-Type": "text/event-stream"}
+        )
+
+    client = OpenAICompatibleClient(api_key="test-key", base_url="https://example.test/v1")
+    await client._client._client.aclose()
+    client._client._client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    request = ApiMessageRequest(model="test", messages=[ConversationMessage.from_user_text("Hi")])
+    try:
+        events = [event async for event in client.stream_message(request)]
+    finally:
+        await client.close()
+
+    delta, completion = events
+    assert delta == ApiTextDeltaEvent(text="Hello")
+    assert isinstance(completion, ApiMessageCompleteEvent)
+    assert completion.message.text == "Hello"
+    assert completion.stop_reason == "stop"
+    assert completion.usage == UsageSnapshot(input_tokens=11, output_tokens=7)
 
 
 def test_openai_client_init_normalizes_base_url(monkeypatch):
